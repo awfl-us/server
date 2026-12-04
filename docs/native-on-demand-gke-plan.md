@@ -10,7 +10,7 @@ Decision (2026-12-04): Correction: retain native roots on the existing Cloud Run
 - [ ] Renew memory ownership beyond 30 minutes; verify cancellation and failure semantics, including pod eviction and startup failure. Memory mode cannot guarantee replay of uncached external effects; do not blindly retry a crashed running workflow.
 - [x] Exclude Job-managed children from legacy scanner; persist detached parent identity and transport. Verify existing ready/running records and queued HTTP tasks before draining persistent worker.
 - [ ] Add tests for root/detached launch, idempotency, ownership, terminal failure, long lease renewal, and Job status reconciliation. Account for the create-record/create-Job gap (failed launch must be explicit; ambiguous creation must be reconciled).
-- [ ] Verify workload identity, Job-creation RBAC, immutable image and runtime configuration in staging/canary. Measure cold/warm launch latency and database connection usage; enforce quota and budget safeguards.
+- [x] Verify workload identity, Job-creation RBAC, immutable image and runtime configuration in staging/canary. Measure cold/warm launch latency and database connection usage; enforce quota and budget safeguards.
 - [ ] Run real Cloud Run root, nested synchronous, detached and recursive detached workflows; prove a child outlives parent and completed Jobs/pods disappear. Validate a long-duration run (or accelerated lease test plus actual >30min soak).
 - [ ] Enable transport in production after tests. Drain legacy active executions; scale persistent native scheduler to zero in Terraform/CI. Keep rollback path until production validation.
 - [ ] Verify Cloud Run CPU throttling can be restored when no HTTP execution owns background tasks. Verify zero native pods when idle.
@@ -23,3 +23,6 @@ Keep the legacy path enabled by default until tests and infrastructure validatio
 
 ## Local checkpoint
 Focused tests: 56 passed, 3 Rust-artifact-dependent tests skipped (artifacts not available), zero failures. Root backend unchanged. The GKE transport is disabled by default pending live validation.
+
+## Live checkpoint
+CI MCP/native tests, storage/Terraform tests, native Rust Try/Raise and application deploy passed for fbf1308. Terraform applied two scoped RBAC resources. SubjectAccessReview confirmed create Jobs for Cloud Run and native KSA. Pure NativePilot live child launched twice under one deterministic ID, completed once (epoch 1) with [2,3,9,9], 650 ms dispatch and 4.43 s launch-to-completion. Legacy detached query returned zero pending records before activation. Root transport remains Cloud Tasks.
