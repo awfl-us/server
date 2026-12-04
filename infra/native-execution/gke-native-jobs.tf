@@ -68,6 +68,18 @@ resource "kubernetes_service_account_v1" "native_scheduler" {
   depends_on = [google_service_account_iam_member.native_scheduler_workload_identity]
 }
 
+# Retain the old Deployment definition as a rollback target, but no idle
+# native execution compute in the on-demand transport.
+variable "native_jobs_persistent_replicas" {
+  description = "Legacy detached recovery replicas; set to 1 only during rollback"
+  type        = number
+  default     = 0
+  validation {
+    condition     = contains([0, 1], var.native_jobs_persistent_replicas)
+    error_message = "Legacy scheduler replicas must be 0 or 1."
+  }
+}
+
 resource "kubernetes_deployment_v1" "native_scheduler" {
   # Only bootstrap image is supplied by manual Terraform apply.
   # Subsequent image revisions are deployed by server CI using kubectl.
@@ -85,7 +97,7 @@ resource "kubernetes_deployment_v1" "native_scheduler" {
   wait_for_rollout = true
 
   spec {
-    replicas = 1
+    replicas = var.native_jobs_persistent_replicas
     # Keep a ready Jobs worker while the replacement image is pulled.
     # Detached execution ownership is fenced by the durable store, so the
     # old and new workers may overlap safely during a rolling deployment.

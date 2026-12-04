@@ -17,7 +17,7 @@ It manages only:
   service account for OIDC tokens;
 - `roles/run.invoker` on the existing **private** Jobs Cloud Run service for
   the task identity and the server runtime identity;
-- one `native-jobs` GKE Deployment and service account in the existing
+- a zero-replica legacy `native-jobs` Deployment (rollback only), finite native Jobs launcher RBAC, and service account in the existing
   `awfl` namespace, with Workload Identity for the established runtime SA;
 - scoped CI access: project-level GKE cluster discovery plus Kubernetes RBAC
   to read/patch/watch **only** the `native-jobs` Deployment in `awfl`.
@@ -69,9 +69,11 @@ Terraform deliberately ignores drift in the container image: future manual
 applies must not downgrade a successful CI image rollout. New/initial
 Deployments get the explicitly provided bootstrap image.
 
-## Detached worker rollout and recovery
+## Detached worker rollout and recovery (legacy rollback path)
 
-The Jobs Deployment must use **RollingUpdate** with one temporarily surged
+Production uses finite Jobs for detached memory workflows; the legacy Deployment defaults to zero replicas. To roll back, first apply with `-var=native_jobs_persistent_replicas=1`, then disable `AWFL_NATIVE_GKE_EXECUTION_ENABLED` in tracked deployment configuration. Root execution stays on Cloud Run. Existing GKE Jobs are not deleted by rollback.
+
+The legacy Jobs Deployment must use **RollingUpdate** with one temporarily surged
 replica and no unavailable replicas. A Recreate deployment stops the only
 worker before the next image is downloaded and ready, losing in-flight native
 processes. Image-only GitHub Actions deploys do **not** apply Terraform changes;

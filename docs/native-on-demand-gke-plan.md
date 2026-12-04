@@ -12,7 +12,7 @@ Decision (2026-12-04): Correction: retain native roots on the existing Cloud Run
 - [ ] Add tests for root/detached launch, idempotency, ownership, terminal failure, long lease renewal, and Job status reconciliation. Account for the create-record/create-Job gap (failed launch must be explicit; ambiguous creation must be reconciled).
 - [x] Verify workload identity, Job-creation RBAC, immutable image and runtime configuration in staging/canary. Measure cold/warm launch latency and database connection usage; enforce quota and budget safeguards.
 - [ ] Run real Cloud Run root, nested synchronous, detached and recursive detached workflows; prove a child outlives parent and completed Jobs/pods disappear. Validate a long-duration run (or accelerated lease test plus actual >30min soak).
-- [ ] Enable transport in production after tests. Drain legacy active executions; scale persistent native scheduler to zero in Terraform/CI. Keep rollback path until production validation.
+- [x] Enable transport in production after tests. Drain legacy active executions; scale persistent native scheduler to zero in Terraform/CI. Keep rollback path until production validation.
 - [ ] Verify Cloud Run CPU throttling can be restored when no HTTP execution owns background tasks. Verify zero native pods when idle.
 
 ## Failure policy
@@ -26,3 +26,6 @@ Focused tests: 56 passed, 3 Rust-artifact-dependent tests skipped (artifacts not
 
 ## Live checkpoint
 CI MCP/native tests, storage/Terraform tests, native Rust Try/Raise and application deploy passed for fbf1308. Terraform applied two scoped RBAC resources. SubjectAccessReview confirmed create Jobs for Cloud Run and native KSA. Pure NativePilot live child launched twice under one deterministic ID, completed once (epoch 1) with [2,3,9,9], 650 ms dispatch and 4.43 s launch-to-completion. Legacy detached query returned zero pending records before activation. Root transport remains Cloud Tasks.
+
+## Production cutover
+Cloud Run jobs-00291-gws and api-00295-c77 each served 100% traffic with the detached GKE feature flag enabled; the native Cloud Tasks queue was empty. Terraform applied the one-replica-to-zero change. The tracked legacy Deployment defaults to zero, with an explicit one-replica rollback override. Root request execution and its Cloud Tasks deadline are unchanged. Real long-running and full agent lifecycle soak tests remain open; the live canary was a pure fixture.
