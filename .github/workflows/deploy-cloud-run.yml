@@ -432,7 +432,8 @@ jobs:
           if [[ "${AWFL_NATIVE_EXECUTION_ENABLED:-0}" == "1" ]]; then
             # Cloud Run must continue running locally enqueued native children
             # after the first Cloud Task response. GKE handles durable recovery.
-            JOBS_CPU_FLAGS=(--no-cpu-throttling --min-instances=1)
+            # Never reserve a warm Cloud Run instance just for detached recovery.
+            JOBS_CPU_FLAGS=(--no-cpu-throttling --min-instances=0)
           fi
           # Native phase profiler is Jobs-only, never API.
           NATIVE_PROFILE_ENABLED="${AWFL_NATIVE_PROFILE_ENABLED:-0}"
