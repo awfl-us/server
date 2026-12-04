@@ -12,6 +12,7 @@ import { createJobsEffectHandlers } from '../workflows/native/jobsEffects.js';
 import { runNativeWorkflow } from '../workflows/native/worker.js';
 import { runNativeMemoryWorkflow, nativeMemoryAsyncSchedulerFor } from '../workflows/native/memoryWorker.js';
 import { createNativeProfiler } from '../workflows/native/profiler.js';
+import { createNativeGkeExecutor, nativeGkeEnabled } from '../workflows/native/gkeExecutor.js';
 import { createNativeAsyncScheduler } from '../workflows/native/asyncScheduler.js';
 import { configuredNativeMemoryStore, nativeDocumentStoreEnabled } from '../storage/nativeMemory.js';
 import { nativeCallbacksUseLegacyFirestore } from '../workflows/native/callbackEffects.js';
@@ -83,6 +84,9 @@ export function createNativeJobsRouter({
         releases: profiler ? profiler.releases(nativeReleases) : nativeReleases,
         handlers: profiler ? profiler.handlers(nativeHandlers) : nativeHandlers,
         profiler,
+        ...(resolvedMemoryStore && nativeGkeEnabled() && {
+          asyncScheduler: createNativeGkeExecutor({ store: resolvedMemoryStore }),
+        }),
       });
       if (result?.status === 'failed') {
         profiler?.report('failed');

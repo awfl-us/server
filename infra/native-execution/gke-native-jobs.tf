@@ -313,3 +313,39 @@ resource "kubernetes_role_binding_v1" "native_scheduler_image_deployer" {
     api_group = "rbac.authorization.k8s.io"
   }
 }
+
+# Native finite workers can launch their own detached children. Cloud Run's
+# runtime identity must also be able to create/read Jobs for root launches.
+resource "kubernetes_role_v1" "native_execution_job_launcher" {
+  metadata {
+    name      = "native-execution-job-launcher"
+    namespace = "awfl"
+  }
+  rule {
+    api_groups = ["batch"]
+    resources  = ["jobs"]
+    verbs      = ["get", "create"]
+  }
+}
+
+resource "kubernetes_role_binding_v1" "native_execution_job_launcher" {
+  metadata {
+    name      = "native-execution-job-launcher"
+    namespace = "awfl"
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.native_execution_job_launcher.metadata[0].name
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account_v1.native_scheduler.metadata[0].name
+    namespace = "awfl"
+  }
+  subject {
+    kind      = "User"
+    name      = local.runtime_sa
+    api_group = "rbac.authorization.k8s.io"
+  }
+}

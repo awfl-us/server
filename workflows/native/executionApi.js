@@ -1,5 +1,6 @@
 // Native execution read/cancel adapters for the EXISTING Workflows API.
 // No direct user-facing native execution or deployment endpoint.
+import { createNativeGkeExecutor, nativeGkeEnabled } from './gkeExecutor.js';
 import { NativeExecutionStore } from './executionStore.js';
 import { configuredNativeMemoryStore } from '../../storage/nativeMemory.js';
 
@@ -17,8 +18,11 @@ function assertOwner(state, { userId, projectId }) {
 export async function nativeExecutionStatus({ db, execId, userId, projectId, memoryStore }) {
   if (!isNativeExecutionId(execId)) throw new Error('invalid native execution ID');
   const store = memoryStore || await configuredNativeMemoryStore() || new NativeExecutionStore({ db });
-  const state = await store.get(execId);
+  let state = await store.get(execId);
   assertOwner(state, { userId, projectId });
+  if (state.executionTransport === 'gke' && nativeGkeEnabled()) {
+    state = await createNativeGkeExecutor({ store }).reconcile(state);
+  }
   const status = state.status === 'completed' ? 'Succeeded'
     : state.status === 'cancelled' ? 'Cancelled'
       : state.status === 'failed' ? 'Failed' : 'Running';

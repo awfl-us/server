@@ -8,7 +8,7 @@ import { createNativeProgressWriter } from './progressWriter.js';
 import { createMemoryDetachedLauncher } from './memoryDetached.js';
 import { createNativeAsyncScheduler } from './asyncScheduler.js';
 
-const EXECUTION_LEASE_MS = 30 * 60 * 1000; // Cloud Tasks dispatch deadline.
+const EXECUTION_LEASE_MS = 30 * 60 * 1000; // Legacy HTTP execution only.
 const MAX_TRANSITIONS = 10_000;
 
 // Recover provider-neutral detached roots in the persistent GKE Jobs worker.
@@ -39,11 +39,17 @@ export async function runNativeMemoryWorkflow({
   workerId = 'worker_' + randomUUID().replaceAll('-', ''),
   profiler = null, progressIntervalMs = 1500,
   runArtifact = runNativeArtifact, asyncScheduler = null,
+  leaseMs = EXECUTION_LEASE_MS, leaseRenewalMs = null, onLeaseLost = null,
 }) {
+  if (leaseRenewalMs != null && (!Number.isSafeInteger(leaseRenewalMs) ||
+      leaseRenewalMs < 1 || leaseRenewalMs >= leaseMs / 2 ||
+      typeof onLeaseLost !== 'function' || typeof store.renew !== 'function')) {
+    throw new Error('invalid native memory lease renewal configuration');
+  }
   // The claim authenticates the owner and pins the execution in one
   // transaction. A second delivery cannot execute during this live lease.
   const state = await store.claim({ executionId, workerId,
-    leaseMs: EXECUTION_LEASE_MS, expectedUserId: userId,
+    leaseMs, expectedUserId: userId,
     expectedProjectId: projectId, expectedExecutionMode: 'memory' });
   if (state.completed) return state.result;
   if (state.failed) return { status: 'failed', error: state.error };
@@ -77,6 +83,25 @@ export async function runNativeMemoryWorkflow({
     progress => store.updateMemoryProgress({ executionId, workerId, epoch, progress }),
     { intervalMs: progressIntervalMs });
 
+  // Finite Kubernetes workers may run indefinitely. Renew the lease even
+  // when blocked in a long callback or effect. A lost lease must terminate
+  // the process rather than allow unfenced effects to continue.
+  let renewal = null;
+  let heartbeat = null;
+  if (leaseRenewalMs != null) {
+    heartbeat = setInterval(() => {
+      if (renewal) return;
+      renewal = Promise.resolve().then(() => store.renew({
+        executionId, workerId, epoch, leaseMs,
+      })).catch(error => onLeaseLost(error)).finally(() => { renewal = null; });
+    }, leaseRenewalMs);
+    heartbeat.unref?.();
+  }
+  const stopHeartbeat = async () => {
+    if (heartbeat) clearInterval(heartbeat);
+    heartbeat = null;
+    if (renewal) await renewal;
+  };
   let terminalCommitStarted = false;
   let closed = false;
   const close = async () => {
@@ -107,12 +132,14 @@ export async function runNativeMemoryWorkflow({
       artifact, input: state.input, executionId, globals,
     });
     await close(); // Drain any pending snapshot before terminal commit.
+    await stopHeartbeat();
     terminalCommitStarted = true;
     await store.complete({ executionId, workerId, epoch,
       result, effectCount: runner.effectCount });
     return result;
   } catch (error) {
     await close();
+    await stopHeartbeat();
     if (terminalCommitStarted) throw error;
     const failure = error?.nativeError || {
       message: String(error?.message || 'native execution failed').slice(0, 256),
@@ -124,6 +151,7 @@ export async function runNativeMemoryWorkflow({
       error: failure, effectCount: runner.effectCount });
     return { status: 'failed', error: failure };
   } finally {
+    await stopHeartbeat();
     await close();
     await runner.close();
     await artifact.cleanup();

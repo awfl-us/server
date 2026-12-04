@@ -19,12 +19,17 @@ export class NativeMemoryExecutionPilotStore {
   async create({ executionId, userId, projectId, artifactSha256, input,
     protocolVersion = 2, workflowName, allowedOperations, parallelVersion,
     streamIpcVersion, trustedGlobalsVersion, executionMode = 'memory',
-    asyncLaunch = false }) {
+    asyncLaunch = false, detachedParentExecutionId, executionTransport }) {
     checkKey(executionId);
     requireSize(input, 'input');
     if (!userId || !projectId || !workflowName || !/^[a-f0-9]{64}$/.test(artifactSha256 || '') ||
         protocolVersion !== 2 || executionMode !== 'memory' ||
         !Array.isArray(allowedOperations) || typeof asyncLaunch !== 'boolean') throw new TypeError('invalid memory execution');
+    if (executionTransport !== undefined && executionTransport !== 'gke') throw new TypeError('invalid execution transport');
+    if (detachedParentExecutionId !== undefined && (!asyncLaunch ||
+        !/^native_[a-f0-9]{32}$/.test(detachedParentExecutionId) || detachedParentExecutionId === executionId)) {
+      throw new TypeError('invalid detached parent');
+    }
     const now = this.clock();
     const state = { executionId, userId, projectId, artifactSha256, input: copy(input),
       workflowName, allowedOperations: [...allowedOperations], protocolVersion,
@@ -32,6 +37,8 @@ export class NativeMemoryExecutionPilotStore {
       ...(streamIpcVersion && { streamIpcVersion }),
       ...(trustedGlobalsVersion && { trustedGlobalsVersion }),
       executionMode, ...(asyncLaunch && { asyncLaunch: true }),
+      ...(detachedParentExecutionId && { detachedParentExecutionId }),
+      ...(executionTransport && { executionTransport }),
       status: 'ready', owner: null, epoch: 0,
       leaseUntil: 0, effectCount: 0, pendingEffect: null,
       createdAt: now, updatedAt: now };
@@ -73,6 +80,8 @@ export class NativeMemoryExecutionPilotStore {
         outcome = copy(state);
         return state;
       }
+      // A finite memory Job cannot safely replay already executed effects.
+      if (state.executionTransport === 'gke' && state.epoch > 0) return fail('GKE memory replay forbidden');
       const next = { ...state, owner: workerId, epoch: state.epoch + 1,
         leaseUntil: now + leaseMs, status: 'running', effectCount: 0,
         pendingEffect: null, progress: null, updatedAt: now };
@@ -88,6 +97,22 @@ export class NativeMemoryExecutionPilotStore {
           state.owner !== workerId || state.epoch !== epoch || state.leaseUntil <= now ||
           state.pendingEffect) return fail('stale memory execution');
       return { ...update(state), updatedAt: now };
+    });
+  }
+  async renew({ executionId, workerId, epoch, leaseMs = 60_000 }) {
+    if (!Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 3_600_000) throw new TypeError('invalid lease');
+    return this.guarded({ executionId, workerId, epoch, update: state => ({
+      ...state, leaseUntil: this.clock() + leaseMs,
+    }) });
+  }
+  async failGkeExecution({ executionId, userId, projectId, expectedEpoch, error }) {
+    requireSize(error, 'error');
+    return this.records.mutate(executionId, state => {
+      if (!state || state.userId !== userId || state.projectId !== projectId ||
+          state.executionTransport !== 'gke') return fail('GKE execution scope mismatch');
+      if (TERMINAL.has(state.status) || state.epoch !== expectedEpoch) return state;
+      return { ...state, status: 'failed', error: copy(error), owner: null,
+        epoch: state.epoch + 1, leaseUntil: 0, asyncLaunch: false, updatedAt: this.clock() };
     });
   }
   async updateMemoryProgress({ executionId, workerId, epoch, progress }) {

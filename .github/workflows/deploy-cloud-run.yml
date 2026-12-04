@@ -347,6 +347,8 @@ jobs:
           set -euo pipefail
           IMAGE_URI="${{ steps.image.outputs.IMAGE_URI }}"
           docker run --rm --entrypoint node "${IMAGE_URI}" --check api.server.js
+          docker run --rm --entrypoint node "${IMAGE_URI}" --check workflows/native/gkeWorker.js
+          docker run --rm --entrypoint node -e NODE_ENV=test "${IMAGE_URI}" --test workflows/native/gkeExecutor.test.js workflows/native/memoryDetached.test.js workflows/native/backend.test.js
           docker run --rm --entrypoint node "${IMAGE_URI}" --check observability/firestoreTracing.js
           docker run --rm --entrypoint node "${IMAGE_URI}" --check observability/requestTracing.js
           docker run --rm --entrypoint node "${IMAGE_URI}" --input-type=module -e "await import('./observability/requestTracing.js'); console.log('Packaged tracing middleware resolves')"
@@ -368,7 +370,7 @@ jobs:
           JSON_FILE=".github/actions-variables.json"
           if [[ -f "$JSON_FILE" ]]; then
             # Build key=value;key=value ... from JSON. Values are treated as strings.
-            JSON_ENV_VARS=$(jq -r '[to_entries[] | select(.key != "AWFL_NATIVE_EXECUTION_ENABLED" and .key != "AWFL_NATIVE_PROFILE_ENABLED") | "\(.key)=\(.value|tostring)"] | join(";")' "$JSON_FILE")
+            JSON_ENV_VARS=$(jq -r '[to_entries[] | select(.key != "AWFL_NATIVE_EXECUTION_ENABLED" and .key != "AWFL_NATIVE_PROFILE_ENABLED" and .key != "AWFL_NATIVE_GKE_EXECUTION_ENABLED" and .key != "AWFL_NATIVE_GKE_IMAGE") | "\(.key)=\(.value|tostring)"] | join(";")' "$JSON_FILE")
           else
             JSON_ENV_VARS=""
           fi
@@ -399,6 +401,12 @@ jobs:
           fi
           COMMON_ENV_VARS="${COMMON_ENV_VARS};AWFL_NATIVE_EXECUTION_ENABLED=${NATIVE_ENABLED};AWFL_NATIVE_ARTIFACT_BUCKET=${GCP_PROJECT_ID}-native-workflows;AWFL_NATIVE_TASK_QUEUE=native-executions;AWFL_NATIVE_TASK_SERVICE_ACCOUNT=awfl-native-task-invoker@${GCP_PROJECT_ID}.iam.gserviceaccount.com;AWFL_NATIVE_JOBS_URL=${NATIVE_JOBS_URL};AWFL_OPENAI_CONTEXT_CAPTURE_ENABLED=${AWFL_OPENAI_CONTEXT_CAPTURE_ENABLED:-true};AWFL_OPENAI_CONTEXT_CAPTURE_BUCKET=${GCP_PROJECT_ID}-openai-context-capture"
 
+          NATIVE_GKE_ENABLED="${{ vars.AWFL_NATIVE_GKE_EXECUTION_ENABLED || '0' }}"
+          if [[ "$NATIVE_GKE_ENABLED" != 0 && "$NATIVE_GKE_ENABLED" != 1 ]]; then
+            echo "AWFL_NATIVE_GKE_EXECUTION_ENABLED must be 0 or 1" >&2
+            exit 1
+          fi
+          COMMON_ENV_VARS="${COMMON_ENV_VARS};AWFL_NATIVE_GKE_EXECUTION_ENABLED=${NATIVE_GKE_ENABLED};AWFL_NATIVE_GKE_IMAGE=${{ steps.image.outputs.IMAGE_URI }}"
           COMMON_ENV_VARS="${COMMON_ENV_VARS};MCP_OWNER_UID=${MCP_OWNER_UID}"
           COMMON_ENV_VARS="${COMMON_ENV_VARS};GOOGLE_CLOUD_OAUTH_CLIENT_ID=${GOOGLE_CLOUD_OAUTH_CLIENT_ID}"
           echo "COMMON_ENV_VARS=${COMMON_ENV_VARS}" >> "$GITHUB_OUTPUT"

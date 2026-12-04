@@ -81,3 +81,28 @@ test('detached recovery scanner enqueues pending roots without touching normal r
   assert.deepEqual(executed,[a]);
   await scheduler.close();
 });
+
+test('GKE detached records retain parent identity, renew lease and forbid unsafe restart', async () => {
+  const { store } = fakeDocuments();
+  const records = new DocumentAtomicRecords({storage:store});
+  let now=1000;
+  const native = new NativeMemoryExecutionPilotStore({records,clock:()=>now});
+  await native.create({executionId:a,...identity,...release,asyncLaunch:true,
+    detachedParentExecutionId:b,executionTransport:'gke'});
+  const saved=await native.get(a);
+  assert.equal(saved.detachedParentExecutionId,b);
+  assert.equal(saved.executionTransport,'gke');
+  const claim=await native.claim({executionId:a,workerId:'first',leaseMs:60_000});
+  for (let i=0;i<65;i++) {
+    now+=30_000;
+    await native.renew({executionId:a,workerId:'first',epoch:claim.epoch,leaseMs:60_000});
+  }
+  assert.ok(now>30*60_000);
+  assert.equal((await native.get(a)).leaseUntil,now+60_000);
+  now+=60_001;
+  await assert.rejects(native.claim({executionId:a,workerId:'other',leaseMs:60_000}),/replay forbidden/);
+  const failed=await native.failGkeExecution({executionId:a,...identity,expectedEpoch:claim.epoch,
+    error:{code:'GKE_EXECUTION_LOST',message:'pod lost'}});
+  assert.equal(failed.status,'failed');
+  assert.deepEqual(await native.listPendingAsync(),[]);
+});

@@ -76,7 +76,7 @@ export function createNativeAsyncScheduler({
       const states = await store.listPendingAsync(500);
       const now = Date.now();
       const eligible = states.filter(state =>
-        state.asyncLaunch && !TERMINAL.has(state.status) &&
+        state.asyncLaunch && state.executionTransport !== 'gke' && !TERMINAL.has(state.status) &&
         !(state.owner && state.leaseUntil > now) &&
         !needsNativeEffectReconciliation(state) &&
         shouldRecover(state));

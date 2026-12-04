@@ -260,7 +260,7 @@ function createStorageNativeCallbackEffects({storage,jobsOrigin}) {
           if(error)reject(error);else resolve(value);
         };
         const timer=setTimeout(()=>finish(new Error('native callback await exceeded Jobs deadline')),
-          Math.min(args.timeout*1000,MAX_WAIT_MS));
+          Math.min(args.timeout*1000, process.env.AWFL_NATIVE_EXECUTION_ID ? 3600_000 : MAX_WAIT_MS));
         storage.subscribe(path,event=>{
           try{
             if(event.type==='error')throw event.error;

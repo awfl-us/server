@@ -112,7 +112,7 @@ export function consumerShellArgs(script) {
   return ['sh', '-c', script];
 }
 
-export async function runK8sJob({ namespace, jobName, image, serviceAccountName, envPairs = [], containerName = 'main', ttlSecondsAfterFinished = 300, activeDeadlineSeconds, backoffLimit = 0, command, args, shCommand, resources }) {
+export async function runK8sJob({ namespace, jobName, image, serviceAccountName, envPairs = [], containerName = 'main', ttlSecondsAfterFinished = 300, activeDeadlineSeconds, backoffLimit = 0, command, args, shCommand, resources, labels = {} }) {
   if (!namespace) return { ok: false, status: 400, error: 'Missing namespace' };
   if (!jobName) return { ok: false, status: 400, error: 'Missing jobName' };
   if (!image) return { ok: false, status: 400, error: 'Missing image' };
@@ -140,6 +140,7 @@ export async function runK8sJob({ namespace, jobName, image, serviceAccountName,
         labels: {
           'app.kubernetes.io/name': 'awfl-producer-consumer',
           'app.kubernetes.io/part-of': 'awfl',
+          ...labels,
         },
       },
       spec: {
@@ -150,6 +151,7 @@ export async function runK8sJob({ namespace, jobName, image, serviceAccountName,
           metadata: {
             labels: {
               'app.kubernetes.io/name': 'awfl-consumer',
+              ...labels,
             },
           },
           spec: {
@@ -229,5 +231,16 @@ export async function inspectK8sJob({ namespace, jobName }) {
     };
   } catch (error) {
     return { state: error?.response?.statusCode === 404 ? 'not_found' : 'unavailable' };
+  }
+}
+
+// Internal trusted caller only: return the Job for identity validation.
+export async function readK8sJob({ namespace, jobName }) {
+  try {
+    const { batch } = await getBatchClient();
+    const response = await batch.readNamespacedJob(jobName, namespace);
+    return { ok: true, status: 200, data: response.body };
+  } catch (error) {
+    return { ok: false, status: error?.response?.statusCode || 503 };
   }
 }

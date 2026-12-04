@@ -57,6 +57,7 @@ export function createMemoryDetachedLauncher({
         ...(release.streamIpcVersion === 1 && { streamIpcVersion: 1 }),
         ...(release.parallelVersion === 1 && { parallelVersion: 1 }),
         executionMode: 'memory', asyncLaunch: true,
+        ...(asyncScheduler.transport === 'gke' && { executionTransport: 'gke' }),
         detachedParentExecutionId: executionId, input: args.argument,
       });
     } catch (error) {
@@ -68,6 +69,7 @@ export function createMemoryDetachedLauncher({
           existing.artifactSha256 !== release.sha256 ||
           existing.protocolVersion !== 2 || existing.executionMode !== 'memory' ||
           existing.detachedParentExecutionId !== executionId ||
+          (asyncScheduler.transport === 'gke') !== (existing.executionTransport === 'gke') ||
           JSON.stringify(existing.input) !== JSON.stringify(args.argument)) {
         throw new Error('memory detached child idempotency conflict');
       }
@@ -78,7 +80,7 @@ export function createMemoryDetachedLauncher({
     if (typeof scheduler?.enqueue !== 'function') {
       throw new Error('native detached scheduler unavailable');
     }
-    scheduler.enqueue({ executionId: childId, userId, projectId: childProjectId });
+    await scheduler.enqueue({ executionId: childId, userId, projectId: childProjectId });
     return { name: 'native/' + childId, state: 'ACTIVE' };
   };
 }
