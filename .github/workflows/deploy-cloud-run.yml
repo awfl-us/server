@@ -449,6 +449,7 @@ jobs:
             --command="" \
             --args="" \
             --max-instances=3 \
+            --min=0 \
             --no-allow-unauthenticated \
             --timeout=3600 \
             "${JOBS_CPU_FLAGS[@]}" \
@@ -479,6 +480,16 @@ jobs:
             echo "Native GKE worker did not converge to the expected server image" >&2
             exit 1
           }
+
+      - name: Verify Jobs has no configured minimum instances
+        run: |
+          set -euo pipefail
+          gcloud run services describe "${CLOUD_RUN_JOBS_SERVICE}" --region="${GCP_REGION}" --format=json |
+            jq -e '
+              ((.metadata.annotations["run.googleapis.com/minScale"] // "0") | tonumber) == 0 and
+              ((.spec.template.metadata.annotations["autoscaling.knative.dev/minScale"] // "0") | tonumber) == 0
+            ' >/dev/null
+          echo "Jobs service and latest revision minimum instances are both zero"
 
       - name: Verify both services route 100% to the latest stable revision
         run: |
